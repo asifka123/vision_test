@@ -1,0 +1,11 @@
+theme: dark
+model_dir: ''
+export_dir: ''
+data_dir: ''
+confidence: 0.25
+iou: 0.45
+device: auto
+camera_width: 640
+camera_height: 480
+display_fps: 30
+save_prediction_images: true

@@ -1,0 +1,15 @@
+# Python 3.11+
+PyQt6>=6.6,<7
+pyqtgraph>=0.13.4,<0.15
+opencv-python>=4.9,<6
+numpy>=1.26,<3
+pandas>=2.1,<4
+openpyxl>=3.1,<4
+PyYAML>=6.0,<7
+ultralytics>=8.3,<9
+torch>=2.2
+torchvision>=0.17
+onnx>=1.16
+# For NVIDIA GPUs replace this line with onnxruntime-gpu (never install both). See README.
+onnxruntime>=1.18
+pytest>=8

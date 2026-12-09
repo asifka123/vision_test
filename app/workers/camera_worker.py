@@ -88,9 +88,10 @@ class LiveInferenceWorker(QThread):
     frame_ready = pyqtSignal()
     failed = pyqtSignal(str)
 
-    def __init__(self, engine, slot, conf, iou, display_fps=30):
+    def __init__(self, engine, slot, conf, iou, display_fps=30, roi=None):
         super().__init__()
         self.engine, self.slot, self.conf, self.iou = engine, slot, conf, iou
+        self.roi = roi
         self.interval = 1.0 / max(1, display_fps)
         self.monitor = PerformanceMonitor()
         self.paused = False
@@ -126,7 +127,27 @@ class LiveInferenceWorker(QThread):
                 continue
             seq, frame = item
             try:
-                result = self.engine.predict(frame, self.conf, self.iou)
+                offset_x = offset_y = 0
+                source = frame
+                roi = self.roi
+                if roi:
+                    h, w = frame.shape[:2]
+                    x0 = max(0, min(w - 1, int(round(roi[0] * w))))
+                    y0 = max(0, min(h - 1, int(round(roi[1] * h))))
+                    x1 = max(x0 + 1, min(w, int(round(roi[2] * w))))
+                    y1 = max(y0 + 1, min(h, int(round(roi[3] * h))))
+                    offset_x, offset_y = x0, y0
+                    source = frame[y0:y1, x0:x1]
+                result = self.engine.predict(source, self.conf, self.iou)
+                if roi:
+                    for pred in result.predictions:
+                        pred.bbox_xyxy = tuple(v + (offset_x if i % 2 == 0 else offset_y)
+                                               for i, v in enumerate(pred.bbox_xyxy))
+                        mask = pred.segmentation_mask
+                        if mask is not None:
+                            mask.x += offset_x
+                            mask.y += offset_y
+                            mask.full_shape = frame.shape[:2]
                 errors = 0
             except Exception as exc:
                 errors += 1

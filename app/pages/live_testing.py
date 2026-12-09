@@ -27,6 +27,7 @@ class LiveTestingPage(QWidget):
         self.session_id = None
         self.current = None        # (frame, result) on screen
         self.preview_seq = 0
+        self.roi = None
 
         root = QHBoxLayout(self)
         side = QWidget()
@@ -47,12 +48,15 @@ class LiveTestingPage(QWidget):
         self.shot_button = button("Screenshot", self.screenshot)
         self.save_button = button("Save prediction", self.save_prediction)
         self.record_button = button("Record session", self.toggle_record)
+        self.roi_button = button("Draw ROI", self.toggle_roi)
+        self.clear_roi_button = button("Clear ROI", self.clear_roi)
         for i, b in enumerate((self.connect_button, self.disconnect_button, self.start_button,
                                self.stop_button, self.pause_button, self.shot_button,
-                               self.save_button, self.record_button)):
+                               self.save_button, self.record_button, self.roi_button,
+                               self.clear_roi_button)):
             g.addWidget(b, 1 + i // 2, i % 2)
         self.state = label("● Not connected", "muted", wrap=True)
-        g.addWidget(self.state, 5, 0, 1, 2)
+        g.addWidget(self.state, 6, 0, 1, 2)
         v.addWidget(box)
         self.panel = PerformancePanel()
         v.addWidget(self.panel)
@@ -65,6 +69,7 @@ class LiveTestingPage(QWidget):
         scroll.setFixedWidth(350)
         root.addWidget(scroll)
         self.viewer = ImageViewer()
+        self.viewer.roi_changed.connect(self._roi_changed)
         root.addWidget(self.viewer, 1)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.preview)
@@ -121,7 +126,7 @@ class LiveTestingPage(QWidget):
         if self.infer or not self.selector.ready() or not self.ctx.acquire("Live testing", self):
             return
         w = LiveInferenceWorker(self.ctx.engine, self.camera.slot, self.selector.conf.value(),
-                                self.selector.iou.value(), self.ctx.settings["display_fps"])
+                                self.selector.iou.value(), self.ctx.settings["display_fps"], self.roi)
         w.frame_ready.connect(lambda wk=w: self.show_frame(wk))
         w.failed.connect(lambda m: (self.stop_testing(), self.ctx.error(self, "Live testing stopped", m)))
         self.infer = w
@@ -157,6 +162,39 @@ class LiveTestingPage(QWidget):
         if self.infer:
             self.infer.paused = not self.infer.paused
             self.pause_button.setText("Resume" if self.infer.paused else "Pause")
+
+    def toggle_roi(self):
+        enabled = not self.viewer._roi_mode
+        self.viewer.set_roi_mode(enabled)
+        self.roi_button.setText("Cancel ROI" if enabled else "Draw ROI")
+        if enabled:
+            self.ctx.status.emit("Drag on the live image to select the inference region")
+
+    def _roi_changed(self, rect):
+        if rect is None:
+            self.roi = None
+        else:
+            frame = self.current[0] if self.current else None
+            if frame is None and self.camera:
+                item = self.camera.slot.get_newer(0, timeout=0)
+                frame = item[1] if item else None
+            if frame is None:
+                return
+            h, w = frame.shape[:2]
+            self.roi = (rect[0] / w, rect[1] / h, rect[2] / w, rect[3] / h)
+        if self.infer:
+            self.infer.roi = self.roi
+        if self.viewer._roi_mode and rect is not None:
+            self.viewer.set_roi_mode(False)
+            self.roi_button.setText("Draw ROI")
+        self._enable()
+
+    def clear_roi(self):
+        self.roi = None
+        self.viewer.clear_roi()
+        self.viewer.set_roi_mode(False)
+        self.roi_button.setText("Draw ROI")
+        self._enable()
 
     # ---- saving
     def screenshot(self):
@@ -241,6 +279,8 @@ class LiveTestingPage(QWidget):
         self.record_button.setEnabled(run)
         self.save_button.setEnabled(run)
         self.shot_button.setEnabled(cam)
+        self.roi_button.setEnabled(cam)
+        self.clear_roi_button.setEnabled(cam and self.roi is not None)
         if not run:
             self.pause_button.setText("Pause")
             self.record_button.setText("Record session")
